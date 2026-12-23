@@ -1,51 +1,68 @@
-
 pipeline {
     agent any
 
-    stages {
+    environment {
+        DOCKER_IMAGE = "m308/electricity-bill-calculator"
+        IMAGE_TAG = "build-${BUILD_NUMBER}"
+    }
 
+    stages {
         stage('Checkout') {
             steps {
-                echo 'Checking out project source code'
+                git branch: 'main',
+                    url: 'https://github.com/vvce24cseaiml0094-collab/DevopsProject'
             }
         }
 
-        stage('Build') {
+        stage('Application Build') {
             steps {
-                echo 'Building Maven project'
-                bat 'mvn clean compile'
+                echo 'Building Java application...'
+                bat 'mvn clean package'
             }
         }
 
-        stage('Unit Testing') {
+        stage('Docker Image Build') {
             steps {
-                echo 'Running JUnit tests'
-                bat 'mvn test'
+                echo 'Building Docker image...'
+                bat 'docker build -t m308/electricity-bill-calculator:build-%BUILD_NUMBER% .'
             }
         }
 
-        stage('Package') {
+        stage('Docker Image Tagging') {
             steps {
-                echo 'Creating executable JAR'
-                bat 'mvn package -DskipTests'
+                bat '''
+                    docker tag %DOCKER_IMAGE%:%IMAGE_TAG% ^
+                        %DOCKER_IMAGE%:latest
+                '''
             }
         }
 
-        stage('Docker Build') {
+        stage('Push to Docker Hub') {
             steps {
-                echo 'Building Docker image'
-                bat 'docker build -t electricity-bill-calculator:latest .'
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DOCKER_USERNAME',
+                        passwordVariable: 'DOCKER_PASSWORD'
+                    )
+                ]) {
+                    bat '''
+                        echo %DOCKER_PASSWORD%| docker login -u %DOCKER_USERNAME% --password-stdin
+                        docker push %DOCKER_IMAGE%:%IMAGE_TAG%
+                        docker push %DOCKER_IMAGE%:latest
+                        docker logout
+                    '''
+                }
             }
         }
     }
 
     post {
         success {
-            echo 'SUCCESS: Maven build, tests and Docker image completed!'
+            echo 'Docker image successfully pushed to Docker Hub!'
         }
-
         failure {
-            echo 'FAILURE: Check Jenkins Console Output.'
+            echo 'Pipeline failed. Check the Jenkins console output.'
         }
     }
 }
